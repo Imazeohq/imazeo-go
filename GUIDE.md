@@ -5,19 +5,17 @@
 Install the package:
 
 ```bash
-go get github.com/Imazeohq/imazeo-go@v1.0.0
+go get github.com/Imazeohq/imazeo-go@v1.1.1
 ```
 
 Module: [`github.com/Imazeohq/imazeo-go`](https://pkg.go.dev/github.com/Imazeohq/imazeo-go).
 Source: [Imazeohq/imazeo-go](https://github.com/Imazeohq/imazeo-go).
 Use the package README for runtime details.
 
-Create a Customer account, complete required verification, create a project and
-issue a project key. Set IMAZEO_API_KEY in protected server configuration and
-IMAZEO_API_ORIGIN to the supplied API origin (no /v1 suffix; production default
-`https://api.imazeo.com`). Use HTTPS outside loopback development. A key can
-resolve its project through GET /v1/api-key/context; that response has projectId
-and keyId, not plan limits or the secret key.
+Create an Imazeo account and project, then issue a project key. Set IMAZEO_API_KEY
+in protected server configuration. The SDK uses https://api.imazeo.com by default.
+Pass the origin option to connect to a different API host. Use HTTPS outside
+loopback. GET /v1/api-key/context returns the project ID and key ID.
 
 The Main site's documentation paths, served by your configured Main origin, are:
 /docs/getting-started/, /docs/authentication/ and /docs/projects/.
@@ -47,9 +45,9 @@ func main() {
     if err := run(); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 }
 func run() error {
-    key, origin := os.Getenv("IMAZEO_API_KEY"), os.Getenv("IMAZEO_API_ORIGIN")
-    if key == "" || origin == "" { return fmt.Errorf("set key and API origin") }
-    client, err := imazeo.New(imazeo.WithAPIKey(key), imazeo.WithBaseURL(origin),
+    key := os.Getenv("IMAZEO_API_KEY")
+    if key == "" { return fmt.Errorf("set key") }
+    client, err := imazeo.New(imazeo.WithAPIKey(key),
         imazeo.WithHTTPClient(&http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
             return http.ErrUseLastResponse
         }}))
@@ -135,6 +133,8 @@ See /docs/errors/ and /docs/troubleshooting/.
 
 PDF/code output is transient unless you retain the bytes or save a private
 artifact. The artifacts and outputs resources support storage and inventory.
+Use `client.Outputs.SummaryWithScope(ctx, "generated")` to count generated outputs.
+Pass `scope=generated` in the outputs list query to apply the same filter.
 Account/project/key management, billing and Admin APIs remain outside the SDK.
 Use Customer Bearer authentication for account management, not a project key.
 Do not combine Bearer and X-API-Key in one request.
@@ -158,6 +158,10 @@ Production and reference paths: /docs/outputs/, /docs/limits/, /docs/security/,
 operations.
 
 ## Processing, conversions and dynamic QR
+
+DOCX creation uses `POST /v1/projects/{projectId}/conversions/docx`, matching the
+explicit XLSX, PPTX and website engine paths. The bare conversion path is for
+listing jobs, not creating DOCX jobs.
 
 Get a credit quote before creating a conversion. Quote kinds are `docx.render`,
 `xlsx.render`, `pptx.render` and `website.capture`, each with `units: 1` for a

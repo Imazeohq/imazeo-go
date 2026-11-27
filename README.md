@@ -5,7 +5,7 @@ Official **server-side** Go SDK for Imazeo.
 |                |                                                                |
 | -------------- | -------------------------------------------------------------- |
 | Module         | `github.com/Imazeohq/imazeo-go`                                |
-| SDK version    | `1.1.0`                                                        |
+| SDK version    | `1.1.1`                                                        |
 | Default API    | `v1`                                                           |
 | Supported APIs | `v1`                                                           |
 | Go             | **1.22+**                                                      |
@@ -20,7 +20,7 @@ Integration contract and learning path: [GUIDE.md](GUIDE.md).
 ## Install
 
 ```bash
-go get github.com/Imazeohq/imazeo-go@v1.1.0
+go get github.com/Imazeohq/imazeo-go@v1.1.1
 ```
 
 Requires Go 1.22+. Create a project API key in the
@@ -51,7 +51,6 @@ import (
 func main() {
 	client, err := imazeo.New(
 		imazeo.WithAPIKey(os.Getenv("IMAZEO_API_KEY")),
-		imazeo.WithBaseURL(os.Getenv("IMAZEO_API_ORIGIN")),
 		// imazeo.WithProjectID("…"),
 	)
 	if err != nil {
@@ -162,12 +161,12 @@ Typed errors: `AuthenticationError`, `AuthorizationError`, `ValidationError`,
 | `WithAppName`      | —                        | Appended to User-Agent                         |
 | `WithHTTPClient`   | default client           | Tests / custom agents; redirects still refused |
 
-User-Agent: `Imazeo-Go/1.1.0`.
+User-Agent: `Imazeo-Go/1.1.1`.
 
 ## API version vs package version
 
 - **API** path version: `v1` (via `WithAPIVersion`)
-- **SDK** SemVer: `1.1.0` (`imazeo.SDKVersion`)
+- **SDK** SemVer: `1.1.1` (`imazeo.SDKVersion`)
 
 `imazeo.APICompatibility()` reports supported API versions.
 
