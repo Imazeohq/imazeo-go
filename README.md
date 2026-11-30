@@ -1,21 +1,10 @@
 # imazeo-go
 
-Official **server-side** Go SDK for Imazeo.
+Official server-side Go SDK for Imazeo API v1. Transform images, work
+with PDFs, render Office documents and public websites, generate QR codes and
+barcodes, and manage saved outputs within an Imazeo project.
 
-|                |                                                                |
-| -------------- | -------------------------------------------------------------- |
-| Module         | `github.com/Imazeohq/imazeo-go`                                |
-| SDK version    | `1.1.1`                                                        |
-| Default API    | `v1`                                                           |
-| Supported APIs | `v1`                                                           |
-| Go             | **1.22+**                                                      |
-| Registry       | [pkg.go.dev](https://pkg.go.dev/github.com/Imazeohq/imazeo-go) |
-| Source         | [GitHub](https://github.com/Imazeohq/imazeo-go)                |
-
-> **Security:** Secret API keys (`X-API-Key`) are for trusted servers only.
-> Do **not** ship this client with a secret key in browsers or end-user apps.
-
-Integration contract and learning path: [GUIDE.md](GUIDE.md).
+**Requires Go 1.22+.** [Go package reference](https://pkg.go.dev/github.com/Imazeohq/imazeo-go) · [API documentation](https://imazeo.com/docs/)
 
 ## Install
 
@@ -23,18 +12,9 @@ Integration contract and learning path: [GUIDE.md](GUIDE.md).
 go get github.com/Imazeohq/imazeo-go@v1.1.1
 ```
 
-Requires Go 1.22+. Create a project API key in the
-[Imazeo Customer portal](https://app.imazeo.com).
-Default API origin is `https://api.imazeo.com` (override with `WithBaseURL` when needed).
-
-## Learning path
-
-Read the self-contained [integration guide](GUIDE.md) for project/key setup,
-language examples, PDF response types, pagination, output retention, troubleshooting
-and production practices.
-
-The default transport refuses redirects (`CheckRedirect` → `http.ErrUseLastResponse`)
-so credentials stay on the configured API origin.
+Create a project API key in the [Imazeo customer portal](https://app.imazeo.com/)
+and set `IMAZEO_API_KEY` in your server environment. The SDK connects to
+`https://api.imazeo.com` and discovers the project for the key by default.
 
 ## Quick start
 
@@ -65,20 +45,20 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	_ = os.WriteFile("qr.png", qr.Data, 0o644)
+	if err := os.WriteFile("qr.png", qr.Data, 0o644); err != nil {
+		panic(err)
+	}
 }
 ```
 
-## Authentication
+## API keys
 
-```go
-imazeo.New(imazeo.WithAPIKey(os.Getenv("IMAZEO_API_KEY")))
-```
-
-Sends `X-API-Key` only. Never send `Authorization` together with an API key
-(backend rejects that combination).
+Keep the project key in server-side configuration. The SDK sends it in
+`X-API-Key` and refuses redirects by default to keep it on the configured origin.
 
 ## Resources
+
+Available tools and limits depend on your project plan.
 
 | Resource              | Methods                                                                                               |
 | --------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -129,6 +109,8 @@ extracted, err := client.PDF.Extract(ctx, pdfBytes, imazeo.PDFExtractOptions{Pag
 ```go
 import (
 	"errors"
+	"fmt"
+
 	"github.com/Imazeohq/imazeo-go"
 )
 
@@ -161,19 +143,16 @@ Typed errors: `AuthenticationError`, `AuthorizationError`, `ValidationError`,
 | `WithAppName`      | —                        | Appended to User-Agent                         |
 | `WithHTTPClient`   | default client           | Tests / custom agents; redirects still refused |
 
-User-Agent: `Imazeo-Go/1.1.1`.
-
-## API version vs package version
+## API version
 
 - **API** path version: `v1` (via `WithAPIVersion`)
-- **SDK** SemVer: `1.1.1` (`imazeo.SDKVersion`)
 
 `imazeo.APICompatibility()` reports supported API versions.
 
-## Not included
+## Integration guide
 
-Portal JWT APIs (projects CRUD, API-key management, usage, plans, tickets, auth),
-admin APIs, tool artifacts, project outputs, and browser secret-key usage.
+See the [integration guide](https://github.com/Imazeohq/imazeo-go/blob/main/GUIDE.md) for image processing, multi-page PDF
+responses, conversion jobs, dynamic QR, pagination and output retention.
 
 ## Development
 
@@ -181,10 +160,6 @@ admin APIs, tool artifacts, project outputs, and browser secret-key usage.
 go test ./...
 go vet ./...
 ```
-
-## License
-
-MIT
 
 ## Barcode and PDF notes
 
@@ -198,3 +173,7 @@ and image hue must be integers.
 showText := false
 result, err := client.Barcodes.Generate(ctx, imazeo.BarcodeGenerateInput{Type: "code128", Content: "IMAZEO-2026", Format: "svg", IncludeText: &showText})
 ```
+
+## License
+
+MIT
