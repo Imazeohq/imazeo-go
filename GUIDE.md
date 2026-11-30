@@ -5,30 +5,27 @@
 Install the package:
 
 ```bash
-go get github.com/Imazeohq/imazeo-go@v1.0.0
+go get github.com/Imazeohq/imazeo-go@v1.1.1
 ```
 
 Module: [`github.com/Imazeohq/imazeo-go`](https://pkg.go.dev/github.com/Imazeohq/imazeo-go).
 Source: [Imazeohq/imazeo-go](https://github.com/Imazeohq/imazeo-go).
 Use the package README for runtime details.
 
-Create a Customer account, complete required verification, create a project and
-issue a project key. Set IMAZEO_API_KEY in protected server configuration and
-IMAZEO_API_ORIGIN to the supplied API origin (no /v1 suffix; production default
-`https://api.imazeo.com`). Use HTTPS outside loopback development. A key can
-resolve its project through GET /v1/api-key/context; that response has projectId
-and keyId, not plan limits or the secret key.
+Create an Imazeo account and project, then issue a project key. Set IMAZEO_API_KEY
+in protected server configuration. The SDK uses https://api.imazeo.com by default.
+Pass the origin option to connect to a different API host. Use HTTPS outside
+loopback. GET /v1/api-key/context returns the project ID and key ID.
 
-The Main site's documentation paths, served by your configured Main origin, are:
-/docs/getting-started/, /docs/authentication/ and /docs/projects/.
-These paths are site-relative; this guide does not assume a live production domain.
+Use the [getting started guide](https://imazeo.com/docs/getting-started/) to set
+up a project. [API key authentication](https://imazeo.com/docs/authentication/)
+covers creating and using your key.
 
 ## 2. Generate a QR code and render a delivery note
 
-The following example uses `github.com/Imazeohq/imazeo-go`. Obtain the original two-page synthetic
-delivery-note.pdf from the Main site's /examples/assets/delivery-note.pdf and put it
-in the working directory. The event URL is fictional. Run only against your configured
-API deployment with the required entitlements and credits.
+Download the [sample delivery note](https://imazeo.com/examples/assets/delivery-note.pdf)
+as `delivery-note.pdf` in your working directory. The example generates a QR code
+for a sample URL and renders both PDF pages to PNG. Processing uses your project credits.
 
 ```go
 package main
@@ -47,9 +44,9 @@ func main() {
     if err := run(); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 }
 func run() error {
-    key, origin := os.Getenv("IMAZEO_API_KEY"), os.Getenv("IMAZEO_API_ORIGIN")
-    if key == "" || origin == "" { return fmt.Errorf("set key and API origin") }
-    client, err := imazeo.New(imazeo.WithAPIKey(key), imazeo.WithBaseURL(origin),
+    key := os.Getenv("IMAZEO_API_KEY")
+    if key == "" { return fmt.Errorf("set key") }
+    client, err := imazeo.New(imazeo.WithAPIKey(key),
         imazeo.WithHTTPClient(&http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
             return http.ErrUseLastResponse
         }}))
@@ -135,6 +132,8 @@ See /docs/errors/ and /docs/troubleshooting/.
 
 PDF/code output is transient unless you retain the bytes or save a private
 artifact. The artifacts and outputs resources support storage and inventory.
+Use `client.Outputs.SummaryWithScope(ctx, "generated")` to count generated outputs.
+Pass `scope=generated` in the outputs list query to apply the same filter.
 Account/project/key management, billing and Admin APIs remain outside the SDK.
 Use Customer Bearer authentication for account management, not a project key.
 Do not combine Bearer and X-API-Key in one request.
@@ -206,8 +205,9 @@ optional `requestSnapshot`/`sourceImageId`. Upload-save kinds are `qr`, `barcode
 `pdf_render`, `pdf_merge`, `pdf_extract` and `image_transform`. Use conversion
 save for document and website job outputs. Artifact and output lists return
 pagination metadata and do not fetch additional pages automatically. Artifact
-filters are `q` and `kind`; output filters are `q` and `type`; dynamic QR lists
-use `search` and `status`. Conversion lists return up to 50 jobs for one engine.
+filters are `q` and `kind`. Output lists support `q`, `type` and `scope`.
+Use `scope: generated` for generated outputs in lists and counts. Dynamic QR
+lists use `search` and `status`. Conversion lists return up to 50 jobs for one engine.
 
 ### Capture a website
 

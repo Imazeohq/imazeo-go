@@ -46,10 +46,7 @@ func (r *ConversionsResource) Website(ctx context.Context, sourceURL string, req
 }
 
 func (r *ConversionsResource) upload(ctx context.Context, engine string, data []byte, request ProcessingOptions, options any) (*ConversionJob, error) {
-	parts := []string{"conversions"}
-	if engine != "docx" {
-		parts = append(parts, engine)
-	}
+	parts := []string{"conversions", engine}
 	rawURL, err := r.path(ctx, parts, options)
 	if err != nil {
 		return nil, err
