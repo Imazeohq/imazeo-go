@@ -4,7 +4,7 @@ The public module path is `github.com/Imazeohq/imazeo-go`. Git tags determine Go
 
 ## Verify the module
 
-Run these commands from the repository root with Go and Python 3. Use `python3` where that is the interpreter name.
+GitHub Actions verifies the module on pull requests and pushes to `main`. To repeat those checks locally, run these commands from the repository root with Go and Python 3. Use `python3` where that is the interpreter name.
 
 ```sh
 gofmt -l .
@@ -19,7 +19,7 @@ Formatting should produce no filenames. Run `go test -race ./...` on a supported
 
 ## Create an approved release
 
-Start on a clean, up-to-date `main` branch with the reviewed changes committed and an upstream configured. Authenticate for Git push and GitHub Releases. Node.js and the locked release-it dependency are used only for release automation.
+Confirm that **SDK verification** passed for the commit on `main` before tagging. Start on a clean, up-to-date `main` branch with an upstream configured. Authenticate for Git push and GitHub Releases. Local releases require Git, Node.js, npm and Python 3. Go runs in GitHub Actions.
 
 ```powershell
 npm ci
@@ -27,7 +27,7 @@ $env:RELEASE_MODE = "true"
 npm run release
 ```
 
-The release script checks the branch and runs verification. Select the new version and review the prompts. The bump hook synchronizes `package.json`, `version.go` and `openapi/contract-meta.json`. Confirm the release commit, tag and push only after reviewing them.
+The release script checks the branch and validates the release metadata. Select the new version and review the prompts. The bump hook synchronizes `package.json`, `version.go` and `openapi/contract-meta.json`, then validates the metadata again. Confirm the release commit, tag and push only after reviewing them.
 
 ## Verify publication
 

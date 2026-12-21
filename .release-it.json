@@ -17,7 +17,10 @@
     "publish": false
   },
   "hooks": {
-    "before:init": "node scripts/pre-release-check.mjs",
-    "after:bump": "node scripts/sync-sdk-version.mjs"
+    "before:init": "python scripts/check-release.py",
+    "after:bump": [
+      "node scripts/sync-sdk-version.mjs",
+      "python scripts/check-release.py"
+    ]
   }
 }
