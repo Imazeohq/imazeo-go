@@ -3,6 +3,7 @@ package imazeo
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 type ArtifactsResource struct {
@@ -26,6 +27,16 @@ func (r *ArtifactsResource) Download(ctx context.Context, id string) (*BinaryRes
 }
 
 func (r *ArtifactsResource) Save(ctx context.Context, data []byte, input ArtifactSaveInput) (*ToolArtifact, error) {
+	if input.Kind == ArtifactPDFProtect && input.Password == "" {
+		return nil, fmt.Errorf("saving a protected PDF requires its password")
+	}
+	if input.Password != "" {
+		switch input.Kind {
+		case ArtifactPDFProtect, ArtifactPDFHTML, ArtifactPDFWebsite, ArtifactPDFImage, ArtifactPDFDOCX, ArtifactPDFXLSX, ArtifactPDFPPTX:
+		default:
+			return nil, fmt.Errorf("password is only accepted for protected or generated PDFs")
+		}
+	}
 	rawURL, err := r.path(ctx, []string{"tools", "artifacts"}, nil)
 	if err != nil {
 		return nil, err
@@ -34,6 +45,9 @@ func (r *ArtifactsResource) Save(ctx context.Context, data []byte, input Artifac
 		"kind":        input.Kind,
 		"displayName": input.DisplayName,
 		"contentType": input.ContentType,
+	}
+	if input.Password != "" {
+		fields["password"] = input.Password
 	}
 	if input.RequestSnapshot != nil {
 		encoded, err := json.Marshal(input.RequestSnapshot)

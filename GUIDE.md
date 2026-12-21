@@ -1,238 +1,164 @@
 # Imazeo Go integration guide
 
-## 1. Prepare a server integration
+Use this guide with the source at the same Git tag. For installation, see the [quickstart](README.md). The [Go reference](https://pkg.go.dev/github.com/Imazeohq/imazeo-go) documents exported types by version. Check the [API reference](https://imazeo.com/docs/api-reference/) for endpoint limits and permissions.
 
-Install the package:
+## Run a workflow
 
-```bash
-go get github.com/Imazeohq/imazeo-go@v1.1.1
-```
+Set `IMAZEO_API_KEY` through your server environment. Run these commands from the repository root. They call the API and can consume credits. Move any existing output files before running them. Each program creates its outputs exclusively.
 
-Module: [`github.com/Imazeohq/imazeo-go`](https://pkg.go.dev/github.com/Imazeohq/imazeo-go).
-Source: [Imazeohq/imazeo-go](https://github.com/Imazeohq/imazeo-go).
-Use the package README for runtime details.
+| Command | Result |
+| --- | --- |
+| `go run ./examples/qr` | Write a PNG code for the Imazeo documentation to `qr.png`. |
+| `go run ./examples/upload_transform photo.jpg` | Upload a JPEG, PNG or WebP and write `out.webp`. The original stays in the project. |
+| `go run ./examples/pdf_pages delivery-note.pdf` | Add page numbers and write `numbered.pdf` and a preview PNG when available. Use the [two-page delivery note](https://imazeo.com/examples/assets/delivery-note.pdf) or your own PDF. |
+| `go run ./examples/html_report` | Render a self-contained HTML table and CSS into `inventory.pdf`. |
 
-Create an Imazeo account and project, then issue a project key. Set IMAZEO_API_KEY
-in protected server configuration. The SDK uses https://api.imazeo.com by default.
-Pass the origin option to connect to a different API host. Use HTTPS outside
-loopback. GET /v1/api-key/context returns the project ID and key ID.
+## Client lifetime and credentials
 
-Use the [getting started guide](https://imazeo.com/docs/getting-started/) to set
-up a project. [API key authentication](https://imazeo.com/docs/authentication/)
-covers creating and using your key.
+- Use one long-lived client per project key. The SDK sends `X-API-Key` to `https://api.imazeo.com`. Provide `WithProjectID` only when you know the key’s project. Otherwise the first project request resolves and caches it. `Context.Get` returns `ProjectID` and `KeyID`.
+- Pass the calling request’s context through your application. The default timeouts are 30 seconds for lightweight calls, 60 seconds for general requests and 120 seconds for PDF tools and direct HTML capture. Configure `WithLightTimeout`, `WithTimeout` or `WithPDFTimeout` as needed.
+- `WithHTTPClient` accepts an existing client. The SDK disables redirects for its own requests and leaves the caller’s client unchanged. A shorter HTTP client timeout or context deadline takes precedence.
+- Uploads and responses are buffered in memory. Pass file bytes and, where supported, `UploadOptions` for the filename and content type. The SDK builds multipart data and supplies upload lengths where required.
 
-## 2. Generate a QR code and render a delivery note
+## Quotes, job submission and recovery
 
-Download the [sample delivery note](https://imazeo.com/examples/assets/delivery-note.pdf)
-as `delivery-note.pdf` in your working directory. The example generates a QR code
-for a sample URL and renders both PDF pages to PNG. Processing uses your project credits.
+Use a matching quote for the project and operation. Request one unit except for `pdf.render`, where units equal the selected page count. Set `Remote` to a pointer to true for URL input to `image.transform` or `image.to-pdf`. Check `Credits` and `ExpiresAt` before submitting.
+
+Office and website **image jobs** require both a quote ID and an idempotency key. Check `Conversions.Capabilities` for enabled engines and limits. This complete program submits a website capture with a UUIDv4 key.
 
 ```go
 package main
 
 import (
-    "context"
-    "encoding/base64"
-    "fmt"
-    "net/http"
-    "os"
-    "time"
-    "github.com/Imazeohq/imazeo-go"
+	"context"
+	"crypto/rand"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/Imazeohq/imazeo-go"
 )
 
 func main() {
-    if err := run(); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
-}
-func run() error {
-    key := os.Getenv("IMAZEO_API_KEY")
-    if key == "" { return fmt.Errorf("set key") }
-    client, err := imazeo.New(imazeo.WithAPIKey(key),
-        imazeo.WithHTTPClient(&http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
-            return http.ErrUseLastResponse
-        }}))
-    if err != nil { return err }
-    ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
-    defer cancel()
-    qr, err := client.QR.Generate(ctx, imazeo.QRGenerateInput{
-        Content: "https://example.com/events/studio-open-day", Format: "svg", Size: 384,
-    })
-    if err != nil { return err }
-    if err := os.WriteFile("event-check-in.svg", qr.Data, 0600); err != nil { return err }
-    pdf, err := os.ReadFile("delivery-note.pdf")
-    if err != nil { return err }
-    result, err := client.PDF.Render(ctx, pdf, &imazeo.PDFRenderOptions{Pages: "1,2", Format: "png"})
-    if err != nil { return err }
-    if result.Binary != nil { return os.WriteFile("delivery-page.png", result.Binary.Data, 0600) }
-    for _, page := range result.Pages {
-        data, err := base64.StdEncoding.DecodeString(page.Data)
-        if err != nil { return err }
-        if err := os.WriteFile(fmt.Sprintf("delivery-page-%d.png", page.PageNumber), data, 0600); err != nil { return err }
-    }
-    return nil
+	client, err := imazeo.New(imazeo.WithAPIKey(os.Getenv("IMAZEO_API_KEY")))
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx := context.Background()
+	quote, err := client.Credits.Quote(ctx, imazeo.CreditQuoteInput{
+		Kind: imazeo.QuoteWebsiteCapture, Units: 1,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		log.Fatal(err)
+	}
+	id[6] = (id[6] & 0x0f) | 0x40
+	id[8] = (id[8] & 0x3f) | 0x80
+	key := fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+	mode, format := "viewport", "png"
+	job, err := client.Conversions.Website(ctx, "https://imazeo.com/",
+		imazeo.ProcessingOptions{QuoteID: quote.ID, IdempotencyKey: key},
+		&imazeo.WebsiteOptions{Mode: &mode, Format: &format})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(job.ID, job.Status)
 }
 ```
 
-The default transport refuses HTTP redirects so project credentials stay on the
-configured API origin. Custom transport hooks must preserve that rule.
-Never forward project credentials to a redirected host.
+For Office image jobs, use `Conversions.DOCX`, `XLSX` or `PPTX` with file bytes and `QuoteDOCXRender`, `QuoteXLSXRender` or `QuotePPTXRender`.
 
-QR success is binary SVG. A one-page PDF render returns binary image bytes; multiple
-selected pages return base64 page data. This SDK's render result is:
-PDFRenderResult: Binary pointer or Pages slice. Decode base64 exactly once; use each page's contentType if you
-change the selected format. The example uses PNG and .png filenames deliberately.
+1. Store the operation kind and key with the work before submission. Use a new key for changed inputs. The SDK does not retry mutations automatically.
+2. For an interrupted conversion job submission, use `Conversions.Lookup(ctx, key)`. Poll `Conversions.Get` with bounded backoff until `completed`, `failed` or `cancelled`. Use `Conversions.Cancel` to request cancellation.
+3. Download a completed job through `Conversions.Download` or save it as an artifact with `Conversions.Save` before expiry.
 
-## 3. Upload and transform images
+For other priced tools, pass `ProcessingOptions` as the final argument to send `X-Quote-ID` and `Idempotency-Key`. When `ReplayEnabled` is true, recover interrupted processing through `Operations.Lookup` using `ProcessingLookupInput{Kind: kind, Key: key}`. Check `State`, `HasResult` and `ResultExpiresAt` with `Operations.Get`. `Operations.Result` returns a binary result or unwrapped JSON data plus an error.
 
-Use the image upload method with file bytes and explicit filename/content type
-as documented in the README. It sends multipart field file and the exact
-X-Upload-Length file byte count. Filenames are metadata, not paths or resource IDs.
-Keep the returned image ID, then create a transform with imageId and transform.
-REST uses \_id; use the native ID accessor shown in the README.
+## Images and codes
 
-CACHE and PERSIST retain derivatives according to their mode rules. EPHEMERAL
-only returns immediate bytes. All transform success bodies are binary. Image
-originals preserve original metadata; generated derivatives strip metadata.
-The HTTP guides are /docs/images/, /docs/transforms/ and /docs/quickstart/.
+| Task | Method and inputs |
+| --- | --- |
+| Manage originals | `Images.Upload` returns an image ID. Use it with `Get`, `Download` or `Delete`. Filter `Images.List` by filename prefix with `PageParams.Q`. |
+| Transform an image | Supply exactly one of `TransformRequest.ImageID` and `URL`. Choose `TransformModeEphemeral` for output bytes without a stored transform. |
+| Reuse cached bytes | Pass the prior ETag through `DownloadOptions.IfNoneMatch` to `Transforms.Download`. Reuse your cached file if `NotModified` is true. |
+| Create a static code | `QR.Generate` takes content. `Barcodes.Generate` takes type and content. Both support PNG and SVG. |
+| Create an editable QR | Check `DynamicCodes.Capabilities`, then call `DynamicCodes.Create` with a name, destination and UUIDv4. Encode the returned `RedirectURL` in the QR. |
+| Update a destination | Use the current revision as `DynamicEditInput.ExpectedRevision` and a fresh UUIDv4 with `DynamicCodes.Update`. Saved QR options must encode the code’s redirect URL. |
+| Review scans | `DynamicCodes.Analytics` returns metrics. `ExportAnalytics` returns CSV bytes. Keep these records private. |
 
-## 4. Choose PDF and code inputs
+## PDF tools
 
-PDF info returns parsed JSON. Obtain processing prices from a credit quote. Page numbers are one-based. Select
-pages, a complete rangeStart/rangeEnd pair, or render-only all=true; do not combine
-selectors. Render defaults to page 1; extract requires an explicit selection.
-Merge upload order determines document order. Encrypted/invalid PDFs are rejected.
+Pass PDF bytes as the first argument after the context. Page numbers start at 1. For `PDF.Render` and `PDF.Extract`, select `Pages` or a `RangeStart` and `RangeEnd` pair. Rendering defaults to page one and also accepts `All`. For one rendered page read `result.Binary.Data`. For multiple pages decode each `result.Pages` entry using `base64.StdEncoding.DecodeString(page.Data)`.
 
-QR and barcode generation return PNG or SVG; quote their processing credits. Barcode
-content must be a string, including numeric identifiers with leading zeros.
-Send numbers and booleans as native values, and omit unused optional fields instead
-of null. A barcode renderer does not assign registered retail identifiers; QR
-generation encodes static content. Use the dynamic QR resource for managed redirect links.
-Detailed guides: /docs/pdf/, /docs/qr/, /docs/barcodes/ and /docs/workflows/.
+| Goal | Methods on `client.PDF` | Inputs and results |
+| --- | --- | --- |
+| Inspect | `Info`, `MetadataSource`, `FormFieldsSource` | Read dimensions, rotation, optional inspection details, editable metadata and form controls. |
+| Rearrange | `Merge`, `Extract`, `Thumbnails`, `Organize` | Supply files in order. Each `PDFPageEdit` selects a one-based page and source, with a rotation of 0, 90, 180 or 270 degrees. A thumbnail can be nil. |
+| Split | `Split` | Pass an empty range string for individual pages or grouped ranges such as `1-3,5`. Each part holds `Start`, `End` and decoded `PDF` bytes. |
+| Extract content | `Text`, `Images` | Read UTF-8 text from `result.Data`. Each extracted image has dimensions, page number and decoded PNG bytes. |
+| Edit fields | `Metadata`, `FormFields` | A nil metadata pointer preserves a field. A pointer to an empty string clears it. Send only editable form fields, using strings, booleans or export value slices. Use nil to clear a single dropdown or list choice. |
+| Optimize | `Compress`, `Flatten`, `Repair` | Choose `lossless`, `balanced` or `strong` compression. Flatten `forms`, `annotations` or `both`. |
+| Recognize text or archive | `OCR`, `PDFA` | OCR supports `eng`, `spa` or `fra` with `standard` or `high` quality. Choose PDF/A part 1, 2 or 3. |
+| Add marks | `Watermark`, `PageNumbers` | Supply text or image bytes. Opacity is 1 to 100 percent. Page formats include `number`, `page` and `page-of-total`. |
+| Change size | `CropSource`, `Crop`, `Resize` | Resize to `A4` or `Letter` with optional orientation, or `custom` with `WidthMM` and `HeightMM`. Scaling accepts `fit`, `fill` or `stretch`. |
+| Remove sensitive content | `RedactSource`, `Redact` | Inspect a source PNG, supply boxes for each affected page and review the exported PDF. |
+| Manage passwords | `Protect`, `Unlock` | Passwords travel in multipart fields. Restricted PDFs require the owner password to unlock. |
 
-## 5. Handle pagination, downloads and errors
+Crop and redaction boxes use integer edges in thousandths of the displayed page, measured from the upper left. Cropping changes the visible area. Use redaction to remove sensitive content.
 
-Image/transform lists return a Page wrapper with items and page/limit/total/pages.
-Pagination is explicit; clients do not silently fetch all pages. Only image lists
-accept q as a filename-prefix filter; transformation lists accept page and limit.
-This is not unrestricted full-text search.
-Binary results contain bytes, content type, headers and request ID. Derivative
-downloads support conditional ETags. A not-modified result has no new bytes:
-retain your cached file instead of replacing it with an empty body.
+### Preview an edit
 
-SDK errors expose status, code, request ID and details using native language names
-listed in the README. Network errors do not guarantee an HTTP status. Log only
-sanitized diagnostics; never log a key, source media or base64 PDF pages. Fix
-validation/authentication/entitlement failures. For temporary 429 or busy responses,
-use bounded backoff only when replay is safe and honor Retry-After if supplied.
-A timed-out mutation may already have completed. Use operation or conversion
-lookup with its original key before repeating it. Inspect quote replay support
-and operation state; the SDK does not automatically retry mutations.
-See /docs/errors/ and /docs/troubleshooting/.
-
-## 6. Retain outputs and operate in production
-
-PDF/code output is transient unless you retain the bytes or save a private
-artifact. The artifacts and outputs resources support storage and inventory.
-Use `client.Outputs.SummaryWithScope(ctx, "generated")` to count generated outputs.
-Pass `scope=generated` in the outputs list query to apply the same filter.
-Account/project/key management, billing and Admin APIs remain outside the SDK.
-Use Customer Bearer authentication for account management, not a project key.
-Do not combine Bearer and X-API-Key in one request.
-
-There is no public CDN or customer signed-delivery URL in this contract. Deliver
-bytes through your own authorized server. Never bundle a project key into browser,
-mobile or end-user applications. Your server must enforce its own per-user access.
-
-Bound source sizes, output bytes, page counts and concurrency: these SDKs buffer
-media and base64 pages require extra memory. Default client timeouts are 30 seconds
-for light operations, 60 seconds for images and 120 seconds for PDFs; they do not
-extend backend worker deadlines. Check assigned account limits, not just public
-pricing templates. Cache hits still consume output bandwidth; an authenticated
-derivative 304 consumes no output bandwidth. Deletion refunds storage, not past
-credits/bandwidth. Expiry and physical cleanup are separate.
-
-Production and reference paths: /docs/outputs/, /docs/limits/, /docs/security/,
-/docs/production/ and /docs/api-reference/. The developer OpenAPI download is
-/openapi/imazeo-developer.json. The SDK also ships an API-key OpenAPI snapshot in
-`openapi/backend.json`, covering its project resources and excluding admin/account
-operations.
-
-## Processing, conversions and dynamic QR
-
-Get a credit quote before creating a conversion. Quote kinds are `docx.render`,
-`xlsx.render`, `pptx.render` and `website.capture`, each with `units: 1` for a
-single selected page, sheet, slide or website image. Conversion creation requires
-an owned, unexpired quote and a UUID v4 idempotency key. Rendering options go in
-the query; website URLs go in the JSON body. Check conversion capabilities for
-enabled engines, allowed formats and limits.
-
-Creation returns a job with status `queued`, `running`, `cancelling`, `completed`,
-`failed` or `cancelled`. Keep its ID and key. Check status at bounded intervals;
-download or save only a completed job. `lookup` recovers a job by its original
-key. Downloaded results expire; saving creates a private artifact. Cancellation
-and failures are terminal outcomes to inspect before submitting more work.
-
-For synchronous media operations, request quotes with `code.qr`, `code.barcode`,
-`pdf.info`, `pdf.render`, `pdf.merge`, `pdf.extract` or `image.transform`.
-Pass `remote: true` when quoting a transform from a public URL. Prices come from
-the quote. Processing options send `Idempotency-Key` and `X-Quote-ID` headers;
-keep the same key only for the same operation and payload. Inspect `replayEnabled`
-before relying on durable replay. Operation status and kind/key lookup let you
-recover a retained result without starting another mutation. Results may be raw
-bytes or parsed PDF JSON; operation IDs are available in
-binary result headers. The clients do not automatically retry mutations.
-
-Dynamic QR links have separate create and edit methods. Creation takes `name`,
-`destination` and optional `analyticsEnabled`; edits require `expectedRevision`
-and a fresh idempotency key for each distinct edit. Set `status` to `active`,
-`paused` or `deleted`. A link's `redirectUrl` is the content to encode with QR
-generation. Store its QR styling using `qrOptions` in an edit. Capability checks
-report access to editing, analytics and active-code limits.
-
-Analytics accept `days`, `device`, `browser`, `country` and `bot`. Browser values
-are lowercase: `chrome`, `edge`, `firefox`, `safari`, `other`, `unknown`; devices
-are `desktop`, `mobile`, `tablet`, `bot`, `unknown`. CSV export returns binary
-content. Counts cover the retained analytics window; `recordedScans` may be absent
-when analytics is unavailable. Treat scan details and exports as private data.
-
-QR and barcode inputs support `transparent` and optional `design`. A design
-contains `schemaVersion: 1`, `templateVersion: 1` and an allowed `template`:
-`classic`, `rounded`, `dots` or `label`. Barcode designs support `classic` and
-`label`; QR designs also support module/finder styles and an owned `logoImageId`.
-Inspect `x-code-scan` and `x-code-warnings` in response headers for scan checks.
-
-Artifact save accepts file bytes plus `kind`, `displayName`, `contentType` and
-optional `requestSnapshot`/`sourceImageId`. Upload-save kinds are `qr`, `barcode`,
-`pdf_render`, `pdf_merge`, `pdf_extract` and `image_transform`. Use conversion
-save for document and website job outputs. Artifact and output lists return
-pagination metadata and do not fetch additional pages automatically. Artifact
-filters are `q` and `kind`. Output lists support `q`, `type` and `scope`.
-Use `scope: generated` for generated outputs in lists and counts. Dynamic QR
-lists use `search` and `status`. Conversion lists return up to 50 jobs for one engine.
-
-### Capture a website
+Metadata, form changes, OCR, PDF/A, flattening, repair, watermarks, page numbering, cropping, resizing and redaction support previews. `PDFDocumentResult.PDF` holds the complete PDF in either mode. Save those bytes to avoid paying for another export. A preview also returns `PageCount` and can include PNG bytes in `FirstPage`. Check `PreviewPageNumber` when present.
 
 ```go
-quote, err := client.Credits.Quote(ctx, imazeo.CreditQuoteInput{Kind: "website.capture", Units: 1})
-if err != nil { return err }
-key := os.Getenv("IMAZEO_OPERATION_KEY")
-if key == "" { return fmt.Errorf("IMAZEO_OPERATION_KEY must contain a UUID v4") }
-job, err := client.Conversions.Website(ctx, "https://imazeo.com",
-    imazeo.ProcessingOptions{IdempotencyKey: key, QuoteID: quote.ID}, nil)
-if err != nil { return err }
-status, err := client.Conversions.Get(ctx, job.ID)
-if err != nil { return err }
-if status.Status == "completed" {
-    image, err := client.Conversions.Download(ctx, job.ID)
-    if err != nil { return err }
-    if err := os.WriteFile("website.png", image.Data, 0600); err != nil { return err }
-    artifact, err := client.Conversions.Save(ctx, job.ID)
-    if err != nil { return err }
-    fmt.Println(artifact.ID)
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/Imazeohq/imazeo-go"
+)
+
+func main() {
+	client, err := imazeo.New(imazeo.WithAPIKey(os.Getenv("IMAZEO_API_KEY")))
+	if err != nil {
+		log.Fatal(err)
+	}
+	data, err := os.ReadFile("delivery-note.pdf")
+	if err != nil {
+		log.Fatal(err)
+	}
+	result, err := client.PDF.PageNumbers(context.Background(), data, imazeo.PDFPageNumbersOptions{
+		NumberFormat: "page-of-total", Position: "bottom-center", Preview: true,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%d pages, %d PDF bytes, %d preview bytes\n",
+		result.PageCount, len(result.PDF), len(result.FirstPage))
 }
 ```
 
-The example runs in a function returning `error` and uses `context`, `fmt`,
-`os` and the Imazeo package. File submissions use `Conversions.DOCX(ctx,
-bytes, request, options)`, `XLSX` or `PPTX`. QR/barcode, transform and PDF
-methods accept a final optional `ProcessingOptions` value. List and analytics
-filters use `map[string]any` with API field names.
+## Direct conversions
+
+| Input | Method | Controls |
+| --- | --- | --- |
+| Office document | `PDF.DOCXToPDF`, `PDF.XLSXToPDF`, `PDF.PPTXToPDF` | Pass file bytes, matching source options and a separate `*PDFLayout`. Source paper settings for spreadsheets are independent of the output paper size. |
+| HTML and CSS | `PDF.HTMLToPDF` or `Conversions.CaptureHTML` | Embed assets directly. Scripts and external network and file access are blocked. HTML capture returns image bytes. |
+| Website | `PDF.WebsiteToPDF` | Provide a public URL. Use `Capture` for viewport, full page, element or clip selection. |
+| Image | `PDF.ImageToPDF` | Supply a stored image ID or a public URL. Omit image format, quality and storage mode. |
+
+Direct PDF conversions return `PDFDocumentResult` in one request. Set `PDFLayout.Preview` for a PNG preview. Layout controls include paper size, orientation, margins in millimeters and password. Use pointers for explicit zero margins or false boolean options.
+
+## Storage, pagination and errors
+
+- Image, transform, dynamic code, output and artifact lists return `Page[T]` with `Items`, `Page`, `Limit`, `Total`, `Pages` and `RequestID`. Request pages explicitly. `Conversions.List` returns a slice of jobs.
+- Use `Outputs.SummaryWithScope(ctx, "generated")` and `Outputs.List(ctx, map[string]any{"scope": "generated"})` for generated files.
+- Pass output bytes and `ArtifactSaveInput` to `Artifacts.Save`. Use the exact media type and kind. Save split PDFs individually with `ArtifactPDFSplit`, extracted PNGs with `ArtifactPDFImages` and text with `ArtifactPDFText` and `text/plain`. Supply `Password` for `ArtifactPDFProtect` and password-protected generated PDFs. Keep credentials and document contents out of `RequestSnapshot`.
+- Inspect errors with `errors.As` and types such as `*imazeo.RateLimitError` or `*imazeo.NetworkError`. Use `errors.Is` for context cancellation. Record safe identifiers and error codes. Correct permission, credit and validation issues before resubmitting. See [API errors](https://imazeo.com/docs/errors/).

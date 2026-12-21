@@ -1,179 +1,82 @@
-# imazeo-go
+# Imazeo for Go
 
-Official server-side Go SDK for Imazeo API v1. Transform images, work
-with PDFs, render Office documents and public websites, generate QR codes and
-barcodes, and manage saved outputs within an Imazeo project.
+[![Go Reference](https://pkg.go.dev/badge/github.com/Imazeohq/imazeo-go.svg)](https://pkg.go.dev/github.com/Imazeohq/imazeo-go)
+[![Release](https://img.shields.io/github/v/release/Imazeohq/imazeo-go)](https://github.com/Imazeohq/imazeo-go/releases/latest)
+[![SDK verification](https://github.com/Imazeohq/imazeo-go/actions/workflows/ci.yml/badge.svg)](https://github.com/Imazeohq/imazeo-go/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/github/license/Imazeohq/imazeo-go)](https://github.com/Imazeohq/imazeo-go/blob/main/LICENSE)
 
-**Requires Go 1.22+.** [Go package reference](https://pkg.go.dev/github.com/Imazeohq/imazeo-go) · [API documentation](https://imazeo.com/docs/)
+Use the official Imazeo Go SDK on a server to transform images, work with PDFs, render documents and websites, and generate QR codes and barcodes. The module requires Go 1.22 or later and uses only the Go standard library.
 
-## Install
+[SDK documentation](https://imazeo.com/docs/sdks/) · [Integration guide](GUIDE.md) · [API reference](https://imazeo.com/docs/api-reference/) · [Examples](examples/) · [Release history](CHANGELOG.md)
 
-```bash
-go get github.com/Imazeohq/imazeo-go@v1.1.1
+## Generate a QR code
+
+Add the module to your Go project.
+
+```sh
+go get github.com/Imazeohq/imazeo-go@latest
 ```
 
-Create a project API key in the [Imazeo customer portal](https://app.imazeo.com/)
-and set `IMAZEO_API_KEY` in your server environment. The SDK connects to
-`https://api.imazeo.com` and discovers the project for the key by default.
+Create a [project API key](https://app.imazeo.com/api-keys/) and provide it to the server as `IMAZEO_API_KEY`. Keep the key out of source control, browser code and distributed binaries.
 
-## Quick start
+Save this program as `main.go` and run `go run .` in a directory without an existing `qr.png`. Generation uses project credits.
 
 ```go
 package main
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"os"
 
 	"github.com/Imazeohq/imazeo-go"
 )
 
 func main() {
-	client, err := imazeo.New(
-		imazeo.WithAPIKey(os.Getenv("IMAZEO_API_KEY")),
-		// imazeo.WithProjectID("…"),
-	)
+	client, err := imazeo.New(imazeo.WithAPIKey(os.Getenv("IMAZEO_API_KEY")))
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
-
-	qr, err := client.QR.Generate(context.Background(), imazeo.QRGenerateInput{
-		Content: "https://imazeo.com",
-		Format:  "png",
-		Size:    256,
+	code, err := client.QR.Generate(context.Background(), imazeo.QRGenerateInput{
+		Content: "https://imazeo.com/docs/", Format: "png", Size: 384,
 	})
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
-	if err := os.WriteFile("qr.png", qr.Data, 0o644); err != nil {
-		panic(err)
+	file, err := os.OpenFile("qr.png", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		log.Fatal(err)
 	}
+	_, err = file.Write(code.Data)
+	closeErr := file.Close()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if closeErr != nil {
+		log.Fatal(closeErr)
+	}
+	fmt.Println("Saved qr.png", code.RequestID)
 }
 ```
 
-## API keys
+Reuse the client across goroutines for the same key. It resolves the project through `GET /v1/api-key/context` and caches the ID. Every operation accepts a `context.Context` for cancellation and deadlines.
 
-Keep the project key in server-side configuration. The SDK sends it in
-`X-API-Key` and refuses redirects by default to keep it on the configured origin.
+## Choose a workflow
 
-## Resources
+| Task | Start with |
+| --- | --- |
+| Upload and resize a photo | `Images.Upload` and `Transforms.Create` |
+| Inspect a document or render pages | `PDF.Info`, `PDF.Render` and `PDF.Extract` |
+| Render Office files or a public website as images | `Conversions.Capabilities` and `Credits.Quote` |
+| Generate codes or manage editable destinations | `QR.Generate`, `Barcodes.Generate` and `DynamicCodes.Capabilities` |
+| Recover interrupted work | `Operations.Lookup` and `Operations.Result` |
+| Find and retrieve stored files | `Outputs.List` and `Artifacts.Download` |
 
-Available tools and limits depend on your project plan.
+For version-specific methods, open the [Go reference](https://pkg.go.dev/github.com/Imazeohq/imazeo-go) for the version reported by `go list -m github.com/Imazeohq/imazeo-go`. The integration guide and example projects follow their Git checkout.
 
-| Resource              | Methods                                                                                               |
-| --------------------- | ----------------------------------------------------------------------------------------------------- |
-| `client.Context`      | `Get` → project/key IDs                                                                               |
-| `client.Images`       | `Upload`, `List` (`Page`/`Limit`/`Q`), `Get`, `Delete`, `Download`                                    |
-| `client.Transforms`   | `Create`, `List`, `Get`, `Download` (`IfNoneMatch` → `NotModified`), `Delete`                         |
-| `client.QR`           | `Generate`                                                                                            |
-| `client.Barcodes`     | `Generate`                                                                                            |
-| `client.PDF`          | `Info`, `Render`, `Merge`, `Extract`                                                                  |
-| `client.Credits`      | Quote processing credits for an operation and measurable units                                        |
-| `client.Operations`   | Get status, look up by kind/key, and recover a temporary result                                       |
-| `client.Conversions`  | DOCX, XLSX, PPTX and website jobs: capabilities, submit, list, lookup, get, cancel, download and save |
-| `client.DynamicCodes` | Capabilities, create, list, get, edit, scan analytics and CSV export                                  |
-| `client.Artifacts`    | Save preview bytes, list, get, download and delete private artifacts                                  |
-| `client.Outputs`      | List project outputs and retrieve counts by type                                                      |
+## Troubleshooting
 
-### Upload + transform
+Use `errors.As` to inspect `*imazeo.Error`. Record the status, code and request ID when available. Keep credentials, URLs with sensitive parameters, files and passwords out of logs. Check interrupted processing before submitting it again. See [API errors](https://imazeo.com/docs/errors/).
 
-```go
-image, err := client.Images.Upload(ctx, bytes, &imazeo.UploadOptions{
-	Filename:    "photo.jpg",
-	ContentType: "image/jpeg",
-})
-width, quality := 1200, 85
-out, err := client.Transforms.Create(ctx, imazeo.TransformRequest{
-	ImageID: image.ID,
-	Mode:    imazeo.TransformModeEphemeral,
-	Transform: &imazeo.TransformSpec{
-		Width:   &width,
-		Format:  "webp",
-		Quality: &quality,
-	},
-})
-// out.Data → []byte
-```
-
-### PDF
-
-```go
-info, err := client.PDF.Info(ctx, pdfBytes, nil)
-page, err := client.PDF.Render(ctx, pdfBytes, &imazeo.PDFRenderOptions{Pages: "1", Format: "png"})
-merged, err := client.PDF.Merge(ctx, [][]byte{pdfA, pdfB})
-extracted, err := client.PDF.Extract(ctx, pdfBytes, imazeo.PDFExtractOptions{Pages: "1,2"})
-```
-
-## Errors
-
-```go
-import (
-	"errors"
-	"fmt"
-
-	"github.com/Imazeohq/imazeo-go"
-)
-
-_, err := client.Images.Get(ctx, id)
-var rate *imazeo.RateLimitError
-if errors.As(err, &rate) {
-	fmt.Println(rate.Code, rate.RequestID)
-} else {
-	var ie *imazeo.Error
-	if errors.As(err, &ie) {
-		fmt.Println(ie.Status, ie.Code, ie.Message)
-	}
-}
-```
-
-Typed errors: `AuthenticationError`, `AuthorizationError`, `ValidationError`,
-`NotFoundError`, `ConflictError`, `RateLimitError`, `APIError`, `NetworkError`.
-
-## Configuration
-
-| Option             | Default                  | Notes                                          |
-| ------------------ | ------------------------ | ---------------------------------------------- |
-| `WithAPIKey`       | required                 | Secret key                                     |
-| `WithProjectID`    | from context             | Path project                                   |
-| `WithBaseURL`      | `https://api.imazeo.com` | Origin only; `/v1` stripped if present         |
-| `WithAPIVersion`   | `v1`                     | Allowlisted                                    |
-| `WithTimeout`      | `60s`                    | Image upload / transform / download            |
-| `WithLightTimeout` | `30s`                    | Context, QR, barcode                           |
-| `WithPDFTimeout`   | `120s`                   | PDF tools                                      |
-| `WithAppName`      | —                        | Appended to User-Agent                         |
-| `WithHTTPClient`   | default client           | Tests / custom agents; redirects still refused |
-
-## API version
-
-- **API** path version: `v1` (via `WithAPIVersion`)
-
-`imazeo.APICompatibility()` reports supported API versions.
-
-## Integration guide
-
-See the [integration guide](https://github.com/Imazeohq/imazeo-go/blob/main/GUIDE.md) for image processing, multi-page PDF
-responses, conversion jobs, dynamic QR, pagination and output retention.
-
-## Development
-
-```bash
-go test ./...
-go vet ./...
-```
-
-## Barcode and PDF notes
-
-Barcode generation requires `type` and string `content`. Optional `format` is
-`png` or `svg` (default `png`); `includeText` defaults to `true`.
-PDF merge uploads files in order as repeated multipart `file` parts.
-Omit optional fields to use API defaults. Integer fields such as barcode scale
-and image hue must be integers.
-
-```go
-showText := false
-result, err := client.Barcodes.Generate(ctx, imazeo.BarcodeGenerateInput{Type: "code128", Content: "IMAZEO-2026", Format: "svg", IncludeText: &showText})
-```
-
-## License
-
-MIT
+[MIT license](LICENSE)

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -29,7 +28,7 @@ type Client struct {
 	http                *httpTransport
 	configuredProjectID string
 	resolvedProjectID   string
-	projectMu           sync.Mutex
+	projectGate         chan struct{}
 }
 
 type clientOptions struct {
@@ -187,6 +186,7 @@ func New(opts ...Option) (*Client, error) {
 	c := &Client{
 		http:                tr,
 		configuredProjectID: o.projectID,
+		projectGate:         make(chan struct{}, 1),
 	}
 	c.Context = &ContextResource{http: tr}
 	c.Images = &ImagesResource{http: tr, projectID: c.resolveProjectID}
@@ -199,7 +199,7 @@ func New(opts ...Option) (*Client, error) {
 	c.DynamicCodes = &DynamicCodesResource{projectResource{http: tr, projectID: c.resolveProjectID}}
 	c.Artifacts = &ArtifactsResource{projectResource{http: tr, projectID: c.resolveProjectID}}
 	c.Conversions = &ConversionsResource{projectResource{http: tr, projectID: c.resolveProjectID}}
-	c.PDF = &PDFResource{http: tr, projectID: c.resolveProjectID}
+	c.PDF = &PDFResource{projectResource{http: tr, projectID: c.resolveProjectID}}
 	return c, nil
 }
 
@@ -217,8 +217,13 @@ func (c *Client) resolveProjectID(ctx context.Context) (string, error) {
 	if c.configuredProjectID != "" {
 		return c.configuredProjectID, nil
 	}
-	c.projectMu.Lock()
-	defer c.projectMu.Unlock()
+	// Serialize discovery while allowing queued callers to cancel independently.
+	select {
+	case c.projectGate <- struct{}{}:
+		defer func() { <-c.projectGate }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 	if c.resolvedProjectID != "" {
 		return c.resolvedProjectID, nil
 	}

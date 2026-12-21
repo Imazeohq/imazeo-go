@@ -1,34 +1,34 @@
-# SDK release procedure (`github.com/Imazeohq/imazeo-go`)
+# Releasing Imazeo for Go
 
-Independent repository: [Imazeohq/imazeo-go](https://github.com/Imazeohq/imazeo-go).  
-Module / docs: [pkg.go.dev/github.com/Imazeohq/imazeo-go](https://pkg.go.dev/github.com/Imazeohq/imazeo-go).  
-Supported API prefix: `v1`. SemVer lives in `version.go` (`SDKVersion`) and `package.json`
-(kept in sync by the release script). Published from git tag `v*`.
+The public module path is `github.com/Imazeohq/imazeo-go`. Git tags determine Go versions. Choose a new SemVer for each release and preserve published tags.
 
-Never reuse a published tag; ship a patch instead.
+## Verify the module
 
-## Release (PowerShell)
+Run these commands from the repository root with Go and Python 3. Use `python3` where that is the interpreter name.
 
-Commit your work on `main` first (clean working tree required). One-time: `npm install`.
+```sh
+gofmt -l .
+python scripts/check-release.py
+go vet ./...
+go test ./...
+go build ./...
+python scripts/check-examples.py
+```
+
+Formatting should produce no filenames. Run `go test -race ./...` on a supported host with cgo and a C compiler. CI checks Go 1.22 and stable Go. Tests simulate requests and compile the sample programs without project credentials. Execute the examples separately only with an authorized project.
+
+## Create an approved release
+
+Start on a clean, up-to-date `main` branch with the reviewed changes committed and an upstream configured. Authenticate for Git push and GitHub Releases. Node.js and the locked release-it dependency are used only for release automation.
 
 ```powershell
+npm ci
 $env:RELEASE_MODE = "true"
 npm run release
 ```
 
-You will be prompted for version bump and GitHub Release.  
-This syncs versions, commits, tags `vX.Y.Z`, and pushes.  
-**Publish Go module** then verifies the tag and indexes `proxy.golang.org`.
+The release script checks the branch and runs verification. Select the new version and review the prompts. The bump hook synchronizes `package.json`, `version.go` and `openapi/contract-meta.json`. Confirm the release commit, tag and push only after reviewing them.
 
-## Release from GitHub only
+## Verify publication
 
-If the version bump is already on `main`:
-
-1. **Releases** → Draft a new release → tag `vX.Y.Z` → Publish  
-   or
-2. **Actions** → **Publish Go module** → **Run workflow**
-
-## After publish
-
-Verify: https://pkg.go.dev/github.com/Imazeohq/imazeo-go  
-`go get github.com/Imazeohq/imazeo-go@vX.Y.Z`
+A pushed version tag makes the module available from Git. The **Publish Go module** workflow verifies the tag and requests the version from the public Go proxy. A manual run on a branch skips the indexing step. Check the [GitHub release](https://github.com/Imazeohq/imazeo-go/releases) and [Go version history](https://pkg.go.dev/github.com/Imazeohq/imazeo-go?tab=versions), then update the [changelog](CHANGELOG.md).
