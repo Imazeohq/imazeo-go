@@ -3,74 +3,63 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
+	"net/http"
 	"os"
+	"path/filepath"
 
 	"github.com/Imazeohq/imazeo-go"
 )
 
 func main() {
-	apiKey := os.Getenv("IMAZEO_API_KEY")
-	if apiKey == "" {
-		fatal("Set IMAZEO_API_KEY")
-	}
-	if len(os.Args) < 2 {
-		fatal("Usage: go run ./examples/upload_transform <image>")
-	}
-
-	opts := []imazeo.Option{
-		imazeo.WithAPIKey(apiKey),
-		imazeo.WithBaseURL(envOr("IMAZEO_BASE_URL", "https://api.imazeo.com")),
-	}
-	if pid := os.Getenv("IMAZEO_PROJECT_ID"); pid != "" {
-		opts = append(opts, imazeo.WithProjectID(pid))
-	}
-
-	client, err := imazeo.New(opts...)
+	client, err := imazeo.New(imazeo.WithAPIKey(os.Getenv("IMAZEO_API_KEY")))
 	if err != nil {
-		fatal(err)
+		log.Fatal(err)
 	}
+	ctx := context.Background()
 
-	bytes, err := os.ReadFile(os.Args[1])
+	if len(os.Args) != 2 {
+		log.Fatal("Pass the path to a JPEG, PNG or WebP file.")
+	}
+	data, err := os.ReadFile(os.Args[1])
 	if err != nil {
-		fatal(err)
+		log.Fatal(err)
 	}
-
-	image, err := client.Images.Upload(context.Background(), bytes, &imazeo.UploadOptions{
-		Filename:    "input.bin",
-		ContentType: "application/octet-stream",
+	contentType := http.DetectContentType(data)
+	switch contentType {
+	case "image/jpeg", "image/png", "image/webp":
+	default:
+		log.Fatal("Choose a JPEG, PNG or WebP image.")
+	}
+	image, err := client.Images.Upload(ctx, data, &imazeo.UploadOptions{
+		Filename: filepath.Base(os.Args[1]), ContentType: contentType,
 	})
 	if err != nil {
-		fatal(err)
+		log.Fatal(err)
 	}
-	fmt.Println("uploaded", image.ID, image.Metadata)
-
+	fmt.Println("Stored original", image.ID)
 	width, quality := 800, 80
-	transformed, err := client.Transforms.Create(context.Background(), imazeo.TransformRequest{
-		ImageID: image.ID,
-		Mode:    imazeo.TransformModeEphemeral,
-		Transform: &imazeo.TransformSpec{
-			Width:   &width,
-			Format:  "webp",
-			Quality: &quality,
-		},
+	result, err := client.Transforms.Create(ctx, imazeo.TransformRequest{
+		ImageID: image.ID, Mode: imazeo.TransformModeEphemeral,
+		Transform: &imazeo.TransformSpec{Width: &width, Format: "webp", Quality: &quality},
 	})
 	if err != nil {
-		fatal(err)
+		log.Fatal(err)
 	}
-	if err := os.WriteFile("out.webp", transformed.Data, 0o644); err != nil {
-		fatal(err)
+	if err := save("out.webp", result.Data); err != nil {
+		log.Fatal(err)
 	}
-	fmt.Println("wrote out.webp", transformed.TransformationID)
+	fmt.Println("Saved out.webp", result.RequestID)
 }
 
-func envOr(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+func save(name string, data []byte) error {
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
 	}
-	return fallback
-}
-
-func fatal(v any) {
-	fmt.Fprintln(os.Stderr, v)
-	os.Exit(1)
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

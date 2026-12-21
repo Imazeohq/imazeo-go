@@ -348,7 +348,9 @@ func processingHeaders(options []ProcessingOptions) map[string]string {
 	return nil
 }
 
+// ArtifactSaveInput identifies the output and optional verification password.
 type ArtifactSaveInput struct {
+	Password        string `json:"-"`
 	Kind            string
 	DisplayName     string
 	ContentType     string

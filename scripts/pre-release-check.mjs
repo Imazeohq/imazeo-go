@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Local pre-release checks. Go tests run only when the Go toolchain is available. */
+/** Local pre-release checks. Check the module and its examples before tagging. */
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,16 +24,7 @@ function run(command, args) {
 
 run('python', ['scripts/check-release.py']);
 
-const goVersion = spawnSync('go', ['version'], {
-  cwd: root,
-  encoding: 'utf8',
-  shell: false,
-  env: process.env,
-});
-
-if (goVersion.error || goVersion.status !== 0) {
-  console.log('pre-release-check: skipping go test');
-  process.exit(0);
-}
-
+run('go', ['vet', './...']);
 run('go', ['test', './...']);
+run('go', ['build', './...']);
+run('python', ['scripts/check-examples.py']);

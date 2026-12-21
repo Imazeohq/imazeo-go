@@ -1,11 +1,9 @@
-# imazeo-go — agent notes
+# Working on Imazeo for Go
 
-Independent public Go module (`github.com/Imazeohq/imazeo-go`).
+This repository builds the independent `github.com/Imazeohq/imazeo-go` module. Keep the existing module path and support Go 1.22. Restrict SDK methods to project API-key operations. Exclude customer and admin sessions.
 
-- Contract: published API `v1` (see [GUIDE.md](GUIDE.md))
-- Scope: project API-key context, media, credit quotes, operations, conversions, dynamic QR, artifacts and outputs
-- Keep Go idioms (`context.Context`, functional options, `[]byte` uploads)
-- Do not add admin or customer JWT portal APIs
-- Do not publish without maintainer approval — see [RELEASE.md](RELEASE.md)
-- Module path must stay `github.com/Imazeohq/imazeo-go`
-- Release: `$env:RELEASE_MODE="true"; npm run release` (syncs `version.go`); Actions indexes the module
+- Check the reviewed contract, controllers and request validators before changing a method. Preserve exported signatures. Use `context.Context` first, functional client options and byte slices for files.
+- Refresh the [contract snapshot](openapi/README.md) and exercise changed requests through the offline handler in [contract_test.go](contract_test.go).
+- Keep keys, passwords and document contents out of URLs, saved request snapshots and logs. Use runnable examples and real public links.
+- Run [module verification](RELEASE.md#verify-the-module) and update the [guide](GUIDE.md) and examples with the source. Record published versions in the [changelog](CHANGELOG.md).
+- Obtain maintainer approval before tagging or publishing. Follow the [release procedure](RELEASE.md) and keep the version sync hook intact.

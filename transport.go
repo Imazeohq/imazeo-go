@@ -69,7 +69,7 @@ func assertAPIVersion(value string) (string, error) {
 func NormalizeBaseURL(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", fmt.Errorf("invalid baseUrl: %s", raw)
+		return "", fmt.Errorf("invalid baseUrl")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return "", fmt.Errorf("baseUrl must use http or https")
@@ -184,7 +184,7 @@ type multipartFile struct {
 }
 
 func (t *httpTransport) requestMultipartJSON(ctx context.Context, method, rawURL string, files []multipartFile, fields map[string]string, uploadLength *int64, timeout time.Duration, extra ...map[string]string) ([]byte, responseMeta, error) {
-	body, contentType, totalLen, err := buildMultipart(files, fields)
+	body, contentType, _, err := buildMultipart(files, fields)
 	if err != nil {
 		return nil, responseMeta{}, err
 	}
@@ -196,8 +196,6 @@ func (t *httpTransport) requestMultipartJSON(ctx context.Context, method, rawURL
 	}
 	if uploadLength != nil {
 		headers["X-Upload-Length"] = strconv.FormatInt(*uploadLength, 10)
-	} else if totalLen >= 0 {
-		// For single-file uploads callers should pass exact file byte length.
 	}
 	for _, values := range extra {
 		for k, v := range values {
@@ -219,42 +217,28 @@ func (t *httpTransport) requestMultipartJSON(ctx context.Context, method, rawURL
 	return data, meta, nil
 }
 
-func (t *httpTransport) requestMultipartBinary(ctx context.Context, method, rawURL string, files []multipartFile, uploadLength *int64, timeout time.Duration, extra ...map[string]string) (*BinaryResult, json.RawMessage, responseMeta, error) {
-	body, contentType, _, err := buildMultipart(files, nil)
+func (t *httpTransport) requestMultipartBinary(ctx context.Context, method, rawURL string, files []multipartFile, fields map[string]string, timeout time.Duration, extra map[string]string) (*BinaryResult, json.RawMessage, responseMeta, error) {
+	body, ct, _, err := buildMultipart(files, fields)
 	if err != nil {
 		return nil, nil, responseMeta{}, err
 	}
-	headers := map[string]string{
-		"Accept":       "*/*",
-		"X-API-Key":    t.config.apiKey,
-		"User-Agent":   t.config.userAgent,
-		"Content-Type": contentType,
+	headers := map[string]string{"Content-Type": ct}
+	for k, v := range extra {
+		headers[k] = v
 	}
-	if uploadLength != nil {
-		headers["X-Upload-Length"] = strconv.FormatInt(*uploadLength, 10)
-	}
-	for _, values := range extra {
-		for k, v := range values {
-			headers[k] = v
-		}
-	}
-	resp, raw, err := t.send(ctx, method, rawURL, body, headers, timeout)
+	return t.requestMedia(ctx, method, rawURL, body, headers, timeout)
+}
+
+func (t *httpTransport) requestMedia(ctx context.Context, method, rawURL string, body any, headers map[string]string, timeout time.Duration) (*BinaryResult, json.RawMessage, responseMeta, error) {
+	result, err := t.requestBinary(ctx, method, rawURL, body, headers, timeout)
 	if err != nil {
 		return nil, nil, responseMeta{}, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, responseMeta{}, t.errorFromBody(resp.StatusCode, raw, resp.Header.Get("x-request-id"))
+	if strings.EqualFold(strings.TrimSpace(strings.SplitN(result.ContentType, ";", 2)[0]), "application/json") {
+		data, meta, err := parseSuccessEnvelope(result.Data, result.RequestID)
+		return nil, data, meta, err
 	}
-	ct := resp.Header.Get("Content-Type")
-	if strings.Contains(ct, "application/json") {
-		data, meta, err := parseSuccessEnvelope(raw, resp.Header.Get("x-request-id"))
-		if err != nil {
-			return nil, nil, responseMeta{}, err
-		}
-		return nil, data, meta, nil
-	}
-	return binaryFromResponse(resp, raw, false, ""), nil, responseMeta{}, nil
+	return result, nil, responseMeta{}, nil
 }
 
 func doJSON[T any](t *httpTransport, ctx context.Context, method, rawURL string, body any, timeout time.Duration, headers ...map[string]string) (jsonSuccess[T], error) {
@@ -268,24 +252,15 @@ func doJSON[T any](t *httpTransport, ctx context.Context, method, rawURL string,
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return zero, t.errorFromBody(resp.StatusCode, raw, requestID)
 	}
-	var env envelope[T]
-	if err := json.Unmarshal(raw, &env); err != nil {
-		return zero, newNetworkError("response was not valid JSON", err, requestID)
+	data, meta, err := parseSuccessEnvelope(raw, requestID)
+	if err != nil {
+		return zero, err
 	}
-	if !env.Success {
-		return zero, mapHTTPError(resp.StatusCode, "", "unexpected success envelope", requestID, nil)
+	var value T
+	if err := json.Unmarshal(data, &value); err != nil {
+		return zero, newNetworkError("invalid response data", err, meta.RequestID)
 	}
-	meta := responseMeta{RequestID: requestID}
-	if env.Meta != nil {
-		if env.Meta.RequestID != "" {
-			meta.RequestID = env.Meta.RequestID
-		}
-		meta.Page = env.Meta.Page
-		meta.Limit = env.Meta.Limit
-		meta.Total = env.Meta.Total
-		meta.Pages = env.Meta.Pages
-	}
-	return jsonSuccess[T]{Data: env.Data, Meta: meta}, nil
+	return jsonSuccess[T]{Data: value, Meta: meta}, nil
 }
 
 func (t *httpTransport) send(ctx context.Context, method, rawURL string, body io.Reader, headers map[string]string, timeout time.Duration) (*http.Response, []byte, error) {
@@ -295,6 +270,11 @@ func (t *httpTransport) send(ctx context.Context, method, rawURL string, body io
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
 		return nil, nil, newNetworkError(err.Error(), err, "")
+	}
+	for _, part := range strings.Split(req.URL.Path, "/") {
+		if part == "." || part == ".." {
+			return nil, nil, fmt.Errorf("invalid path segment")
+		}
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -348,7 +328,7 @@ func parseSuccessEnvelope(raw []byte, requestID string) (json.RawMessage, respon
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return nil, responseMeta{}, newNetworkError("response was not valid JSON", err, requestID)
 	}
-	if !env.Success {
+	if !env.Success || len(env.Data) == 0 || bytes.Equal(env.Data, []byte("null")) {
 		return nil, responseMeta{}, mapHTTPError(http.StatusOK, "", "unexpected success envelope", requestID, nil)
 	}
 	meta := responseMeta{RequestID: requestID}
@@ -410,8 +390,16 @@ func numHeader(h http.Header, name string) *int {
 func buildMultipart(files []multipartFile, fields map[string]string) (*bytes.Buffer, string, int64, error) {
 	buf := &bytes.Buffer{}
 	w := multipart.NewWriter(buf)
+	for k, v := range fields {
+		if err := w.WriteField(k, v); err != nil {
+			return nil, "", 0, err
+		}
+	}
 	var fileBytes int64
 	for _, f := range files {
+		if strings.ContainsAny(f.Filename+f.ContentType, "\r\n\x00") {
+			return nil, "", 0, fmt.Errorf("invalid multipart filename or content type")
+		}
 		h := make(textproto.MIMEHeader)
 		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="%s"`, escapeQuotes(f.FieldName), escapeQuotes(f.Filename)))
 		if f.ContentType != "" {
@@ -426,11 +414,6 @@ func buildMultipart(files []multipartFile, fields map[string]string) (*bytes.Buf
 		}
 		fileBytes += int64(len(f.Data))
 	}
-	for k, v := range fields {
-		if err := w.WriteField(k, v); err != nil {
-			return nil, "", 0, err
-		}
-	}
 	if err := w.Close(); err != nil {
 		return nil, "", 0, err
 	}
@@ -438,7 +421,7 @@ func buildMultipart(files []multipartFile, fields map[string]string) (*bytes.Buf
 }
 
 func escapeQuotes(s string) string {
-	return strings.ReplaceAll(s, `"`, `\"`)
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)
 }
 
 func prepareBytes(data []byte, opts *UploadOptions, defaultName, defaultType string) multipartFile {

@@ -174,13 +174,15 @@ type BarcodeGenerateInput struct {
 
 // PDFInfo is returned by PDF info.
 type PDFInfo struct {
-	PageCount int           `json:"pageCount"`
-	Encrypted bool          `json:"encrypted"`
-	Pages     []PDFPageInfo `json:"pages"`
+	Details   *PDFInspectionDetails `json:"details,omitempty"`
+	PageCount int                   `json:"pageCount"`
+	Encrypted bool                  `json:"encrypted"`
+	Pages     []PDFPageInfo         `json:"pages"`
 }
 
 // PDFPageInfo describes a single PDF page.
 type PDFPageInfo struct {
+	Rotation   *int    `json:"rotation,omitempty"`
 	PageNumber int     `json:"pageNumber"`
 	Width      float64 `json:"width"`
 	Height     float64 `json:"height"`

@@ -1,40 +1,22 @@
-# Changelog
+# Imazeo Go releases
 
-## 1.1.0
+The [Go module history](https://pkg.go.dev/github.com/Imazeohq/imazeo-go?tab=versions) lists indexed versions. Module versions are independent of API v1.
 
-### Added
+## [v1.1.2](https://github.com/Imazeohq/imazeo-go/releases/tag/v1.1.2)
 
-- Project context, credit quotes, processing operations, conversions, dynamic QR, artifacts and outputs APIs
+- Sent DOCX image jobs to the explicit `/conversions/docx` route.
+- Added `Outputs.SummaryWithScope` and documented generated output scopes and dynamic QR filters.
 
-## 1.0.0
+## [v1.1.1](https://github.com/Imazeohq/imazeo-go/releases/tag/v1.1.1)
 
-### Added
+- Added credit quotes, processing operations, conversion jobs, dynamic QR codes, artifacts and project outputs.
+- Added processing options for media requests.
 
-- Initial official Go SDK (`github.com/Imazeohq/imazeo-go`)
-- Resources: `Context`, `Images`, `Transforms`, `QR`, `Barcodes`, `PDF`
-- Typed errors mapped from Imazeo API envelopes
-- API version allowlist (`v1`) separate from SDK SemVer
-- Multipart uploads with required `X-Upload-Length`
-- Binary response helpers for images/PDF/QR/barcode
-- Image list `q` filename-prefix filter
-- Transform download `If-None-Match` → HTTP 304 as `BinaryResult.NotModified`
-- Default transport refuses redirects so `X-API-Key` stays on the configured origin
-- Reviewed API-key-only OpenAPI snapshot bundled as `openapi/backend.json`
-- Native CI verification and independent SemVer/tag checks
+## [v1.0.1](https://github.com/Imazeohq/imazeo-go/tree/v1.0.1)
 
-### Media contract
+- Updated the integration guide, example programs, contract snapshot and module release checks.
 
-- Barcode: required `type` and `content`; optional `format` (`png`/`svg`) and `includeText`
-- PDF merge uses repeated multipart `file` parts in order
-- Integer model types for barcode scale and image hue where applicable
+## [v1.0.0](https://github.com/Imazeohq/imazeo-go/tree/v1.0.0)
 
-### Out of scope for this SDK
-
-- Tool artifacts CRUD/download
-- Project outputs list
-
-### API compatibility
-
-- Default API: `v1`
-- Supported API versions: `v1`
-- Default base URL: `https://api.imazeo.com`
+- Introduced the server-side Go client for project context, images, transforms, QR codes, barcodes and PDF inspection, rendering, merging and extraction.
+- Added typed errors, pagination, conditional transform downloads and redirect protection.

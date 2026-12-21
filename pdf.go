@@ -8,11 +8,8 @@ import (
 	"strconv"
 )
 
-// PDFResource exposes PDF info, render, merge, and extract tools.
-type PDFResource struct {
-	http      *httpTransport
-	projectID func(context.Context) (string, error)
-}
+// PDFResource inspects, edits, renders and creates PDFs.
+type PDFResource struct{ projectResource }
 
 // Info returns PDF metadata for an uploaded document.
 func (r *PDFResource) Info(ctx context.Context, data []byte, opts *UploadOptions, processing ...ProcessingOptions) (*PDFInfo, error) {

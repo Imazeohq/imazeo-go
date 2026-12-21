@@ -88,9 +88,6 @@ func (e *NetworkError) Unwrap() error {
 	if e.errorBody == nil {
 		return nil
 	}
-	if e.errorBody.cause != nil {
-		return e.errorBody.cause
-	}
 	return e.errorBody
 }
 

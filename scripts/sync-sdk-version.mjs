@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Keep version.go SDKVersion in sync after release-it bumps package.json. */
+/** Keep version.go and the contract metadata in sync after release-it bumps package.json. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -18,7 +18,11 @@ if (!next.includes(`SDKVersion = "${version}"`)) {
   process.exit(1);
 }
 writeFileSync(path, next, 'utf8');
-const add = spawnSync('git', ['add', 'version.go', 'package.json'], {
+const metaPath = join(root, 'openapi', 'contract-meta.json');
+const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+meta.sdkVersion = version;
+writeFileSync(metaPath, JSON.stringify(meta, null, 2) + '\n');
+const add = spawnSync('git', ['add', 'version.go', 'package.json', 'openapi/contract-meta.json'], {
   cwd: root,
   stdio: 'inherit',
   shell: false,
